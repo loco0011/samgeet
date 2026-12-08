@@ -74,6 +74,7 @@ class Recommender {
     Set<String> skipped = const {},
     int take = 12,
     math.Random? rng,
+    double jitter = 0.10,
   }) {
     final random = rng ?? math.Random();
     final seen = <String>{seed.id, ...exclude};
@@ -84,8 +85,8 @@ class Recommender {
       if (!seen.add(c.track.id)) continue;
       final base = baseTitle(c.track.title);
       if (base.isNotEmpty && !titles.add(base)) continue;
-      final jitter = (random.nextDouble() - 0.5) * 0.10; // keeps refreshes from feeling identical
-      scored.add(_Scored(c.track, baseScore(seed, c, taste, skipped: skipped) + jitter));
+      final noise = (random.nextDouble() - 0.5) * jitter; // keeps refreshes from feeling identical
+      scored.add(_Scored(c.track, baseScore(seed, c, taste, skipped: skipped) + noise));
     }
 
     final picks = <Track>[];

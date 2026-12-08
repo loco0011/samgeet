@@ -11,6 +11,7 @@ import '../mood_theme.dart';
 import '../responsive.dart';
 import '../theme.dart';
 import 'common.dart';
+import 'tilt.dart';
 
 /// Poster card: artwork fills the card and the title is printed on it.
 /// Three fit across a phone, so much more music is visible at once.
@@ -39,7 +40,9 @@ class PosterCard extends StatelessWidget {
       onTap: onTap,
       onLongPress: onLongPress,
       scale: 0.95,
-      child: Container(
+      child: TiltCard(
+        radius: BorderRadius.circular(22),
+        child: Container(
         width: width,
         height: height,
         padding: const EdgeInsets.all(1),
@@ -87,6 +90,7 @@ class PosterCard extends StatelessWidget {
             ),
           ]),
         ),
+      ),
       ),
     );
   }
@@ -385,10 +389,16 @@ class _HeroCarouselState extends State<HeroCarousel> {
                   final page = _controller.hasClients && _controller.position.haveDimensions ? (_controller.page ?? _page.toDouble()) : _page.toDouble();
                   final delta = (page - i).clamp(-1.0, 1.0);
                   final card = cards[i % n];
+                  // Cover-flow: cards either side turn away in 3D.
+                  final turn = Matrix4.identity()
+                    ..setEntry(3, 2, 0.0011)
+                    ..rotateY(delta * 0.38)
+                    ..scaleByDouble(1 - 0.08 * delta.abs(), 1 - 0.08 * delta.abs(), 1, 1);
                   return Opacity(
                     opacity: 1 - 0.4 * delta.abs(),
-                    child: Transform.scale(
-                      scale: 1 - 0.08 * delta.abs(),
+                    child: Transform(
+                      alignment: delta > 0 ? Alignment.centerRight : Alignment.centerLeft,
+                      transform: turn,
                       child: _HeroCard(card: card, parallax: delta, label: widget.label, onTap: () => widget.onTap(card)),
                     ),
                   );
@@ -441,7 +451,10 @@ class _HeroCard extends StatelessWidget {
       child: Pressable(
         onTap: onTap,
         scale: 0.97,
-        child: Container(
+        child: TiltCard(
+          maxTilt: 0.09,
+          radius: BorderRadius.circular(24),
+          child: Container(
           padding: const EdgeInsets.all(1),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(24),
@@ -501,6 +514,7 @@ class _HeroCard extends StatelessWidget {
               ),
             ]),
           ),
+        ),
         ),
       ),
     );

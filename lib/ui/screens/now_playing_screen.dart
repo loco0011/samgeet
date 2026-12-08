@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:just_audio/just_audio.dart';
 import 'package:provider/provider.dart';
 
@@ -183,7 +184,7 @@ class _TopBar extends StatelessWidget {
           ]),
         ),
         IconButton(icon: const Icon(Icons.style_outlined), tooltip: 'Player look', onPressed: () => showPlayerStylePicker(context)),
-        IconButton(icon: const Icon(Icons.more_vert_rounded), onPressed: () => showTrackMenu(context, track)),
+        IconButton(icon: const Icon(Icons.more_vert_rounded), tooltip: 'More (sound, playlist…)', onPressed: () => showTrackMenu(context, track, inPlayer: true)),
       ]),
     );
   }
@@ -290,15 +291,15 @@ class _Controls extends StatelessWidget {
     return Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
       IconButton(
         iconSize: 26,
-        onPressed: player.toggleShuffle,
+        onPressed: () => _tap(player.toggleShuffle),
         icon: Icon(Icons.shuffle_rounded, color: player.shuffle ? AppColors.pink : Colors.white70),
       ),
-      IconButton(iconSize: 40, onPressed: player.previous, icon: const Icon(Icons.skip_previous_rounded)),
+      IconButton(iconSize: 40, onPressed: () => _tap(player.previous), icon: const Icon(Icons.skip_previous_rounded)),
       _BigPlayButton(player: player),
-      IconButton(iconSize: 40, onPressed: player.next, icon: const Icon(Icons.skip_next_rounded)),
+      IconButton(iconSize: 40, onPressed: () => _tap(player.next), icon: const Icon(Icons.skip_next_rounded)),
       IconButton(
         iconSize: 26,
-        onPressed: player.toggleLoop,
+        onPressed: () => _tap(player.toggleLoop),
         icon: Icon(
           loop == LoopMode.one ? Icons.repeat_one_rounded : Icons.repeat_rounded,
           color: loop == LoopMode.off ? Colors.white70 : AppColors.pink,
@@ -306,6 +307,12 @@ class _Controls extends StatelessWidget {
       ),
     ]);
   }
+}
+
+/// A light tap felt in the hand for the player's buttons.
+void _tap(Future<void> Function() action) {
+  HapticFeedback.lightImpact();
+  action();
 }
 
 class _BigPlayButton extends StatelessWidget {
@@ -322,7 +329,10 @@ class _BigPlayButton extends StatelessWidget {
         final playing = st?.playing ?? false;
         final busy = st?.processingState == ProcessingState.loading || st?.processingState == ProcessingState.buffering;
         return Pressable(
-          onTap: player.togglePlay,
+          onTap: () {
+            HapticFeedback.mediumImpact();
+            player.togglePlay();
+          },
           scale: 0.92,
           child: Container(
             width: 74,
@@ -355,10 +365,7 @@ class _ActionRow extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 6),
       child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
         _Action(icon: Icons.bedtime_outlined, label: 'Sleep', active: sleepOn, onTap: () => showSleepSheet(context)),
-        ListenableBuilder(
-          listenable: player.fx,
-          builder: (context, _) => _Action(icon: Icons.equalizer_rounded, label: 'Sound', active: player.fx.enabled, onTap: () => showEqualizerSheet(context)),
-        ),
+        _Action(icon: Icons.lyrics_outlined, label: 'Lyrics', onTap: () => showLyricsSheet(context, track)),
         _DownloadAction(track: track),
         _Action(icon: Icons.playlist_add_rounded, label: 'Playlist', onTap: () => showPlaylistPicker(context, [track])),
         _Action(icon: Icons.ios_share_rounded, label: 'Share', onTap: () => shareTrackGated(context, track)),

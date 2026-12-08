@@ -145,8 +145,10 @@ Key points:
 - **Accounts are password-only.** There is no email verification and no password reset: a
   forgotten password means a lost library, and anyone can check whether an email has an account
   (that is how sign-in says "wrong password"). Settings › Delete my account removes an account and
-  its data from the server. Guests are limited to 5 songs per playlist, and liking, downloading and
-  sharing need an account.
+  its data from the server. From 1.4.2 the app needs an account: it opens on the sign-in page until there is one (and
+  signing out returns there). Liking, downloading and sharing need an
+  account too. The paused queue is kept on the phone (`playerSession`, never synced) so the last
+  song is back in the mini player after Android closes the app.
 - Listening data: from 1.4.0 the app reports plays, skips, likes, downloads, shares, searches and
   device details to Samgeet's server (`backend/samgeet/api/events.php`), linked to the account
   when signed in. It is disclosed on the sign-in page, the About screen and in `NOTICE.md`. Under

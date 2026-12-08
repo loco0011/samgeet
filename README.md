@@ -69,7 +69,7 @@ Liking, downloading and sharing songs need an account, and signed-in listeners c
 ## Server, admin panel, updates and messages
 The app talks to a private API path on `api.sambitmaity.fun` (`backend/samgeet/`). Every request is signed with a key built into release builds, and signed-in calls carry a session token, so the server only answers the app and each account only reaches its own data. The address and key are not in git: release builds read them from `secrets.json` (`flutter build apk --release --dart-define-from-file=secrets.json`). The admin panel next to the API shows listening reports, accounts and a CSV export, publishes app updates (which phones offer about 4 s after opening) and sends messages that show as a popup, a phone notification, or both. Phones check for new messages when the app opens and every 30 minutes while it runs. See [`backend/README.md`](backend/README.md).
 
-The profile also holds a name and favourite languages/moods/singers, which seed the recommendations. Optionally (off by default) it keeps the device model and an approximate, city-level location. Guests can keep 5 songs per playlist and can't share playlists; signing in lifts both limits.
+The profile also holds a name and favourite languages/moods/singers, which seed the recommendations. Optionally (off by default) it keeps the device model and an approximate, city-level location. From 1.4.2 everyone signs in (free) before using the app.
 
 ## Logo
 `assets/mark-chrome.webp` is the master (transparent background). The Android launcher, adaptive/monochrome and splash images under `android/app/src/main/res/` were generated from it.

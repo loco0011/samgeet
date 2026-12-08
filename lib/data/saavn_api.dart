@@ -187,9 +187,17 @@ class SaavnApi {
     final direct = await Future.wait<dynamic>([
       searchSongs(q, n: n),
       _autocomplete(q).catchError((_) => null),
+      // The catalogue fills its first page with re-uploads of the same few songs, so a full
+      // search also reads the second page.
+      if (!quick) searchSongs(q, n: n, page: 2).catchError((_) => <Track>[]),
     ]);
-    final primary = direct[0] as List<Track>;
+    final primary = [...direct[0] as List<Track>, if (!quick) ...direct[2] as List<Track>];
     final ac = direct[1];
+    // A film or album name ("dhurandhar"): its songs belong in the results too.
+    final albumId = quick ? null : _matchingAlbum(ac, q);
+    // A singer's name ("arijit singh"): the catalogue's results repeat a handful of their songs
+    // over and over, so their own song list is added.
+    final artistId = _matchingArtist(ac, q);
     final acIds = _acSongIds(ac).take(4).toList();
     final guesses = [for (final e in _acEntries(ac, const ['topquery', 'songs'])) cleanText('${e['title'] ?? ''}')];
 
@@ -205,15 +213,19 @@ class SaavnApi {
           }.take(6).toList();
     final more = await Future.wait<List<Track>>([
       acIds.isEmpty ? Future.value(const <Track>[]) : details(acIds).catchError((_) => <Track>[]),
+      albumId == null ? Future.value(const <Track>[]) : album(albumId).then((a) => a.tracks).catchError((_) => <Track>[]),
+      artistId == null ? Future.value(const <Track>[]) : artistSongs(artistId, n: quick ? 25 : 50).catchError((_) => <Track>[]),
       for (final a in alternatives) searchSongs(a, n: 15).catchError((_) => <Track>[]),
     ]);
     final byId = {for (final t in more[0]) t.id: t};
     final picks = [for (final id in acIds) ?byId[id]];
 
+    // One entry per song: re-uploads of the same title by the same singers count once.
     final scored = <String, ({Track track, double score, String from})>{};
     void put(Track t, double s, String from) {
-      final prev = scored[t.id];
-      if (prev == null || s > prev.score) scored[t.id] = (track: t, score: s, from: from);
+      final key = songKey(t);
+      final prev = scored[key];
+      if (prev == null || s > prev.score) scored[key] = (track: t, score: s, from: from);
     }
 
     // Direct results keep a head start; alternatives must actually look like the query.
@@ -227,8 +239,17 @@ class SaavnApi {
     }
 
     add(primary, q, 0.25);
+    // The album's songs share no words with the query beyond the album name.
+    final albumSongs = more[1];
+    for (var i = 0; i < albumSongs.length; i++) {
+      put(albumSongs[i], 0.78 - 0.1 * i / math.max(1, albumSongs.length), q);
+    }
+    final singerSongs = more[2];
+    for (var i = 0; i < singerSongs.length; i++) {
+      put(singerSongs[i], 0.8 - 0.15 * i / math.max(1, singerSongs.length), q);
+    }
     for (var i = 0; i < alternatives.length; i++) {
-      add(more[i + 1], alternatives[i], 0.12);
+      add(more[i + 3], alternatives[i], 0.12);
     }
     // The autocomplete's picks may share no words with the query (a lyric
     // line), so they're trusted as they are, the first one most.
@@ -242,6 +263,46 @@ class SaavnApi {
       ranked.take(n).map((e) => e.track).toList(),
       correctedQuery: top != null && top.from != q ? top.from : null,
     );
+  }
+
+  /// Same song, uploaded again (a film's copy, a re-release): same title without its
+  /// "(From ...)" note, same singers. Versions like "(Lofi)" or "(Unplugged)" stay apart.
+  static String songKey(Track t) {
+    final title = t.title
+        .toLowerCase()
+        .replaceAll(RegExp(r'[(\[][^)\]]*\b(from|feat|ft)\b[^)\]]*[)\]]'), '')
+        .replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), '');
+    final singers = (t.artists.map((a) => a.name.toLowerCase().trim()).toSet().toList()..sort()).join(',');
+    return '$title|$singers';
+  }
+
+  /// The id of the singer the autocomplete matched, when their name is what was typed.
+  String? _matchingArtist(dynamic ac, String q) {
+    for (final e in _acEntries(ac, const ['topquery', 'artists'])) {
+      if (e['type'] != 'artist') continue;
+      final id = '${e['id'] ?? ''}';
+      final name = cleanText('${e['title'] ?? e['name'] ?? ''}');
+      if (id.isNotEmpty && Fuzzy.score(q, name) >= 0.85) return id;
+    }
+    return null;
+  }
+
+  /// A singer's most played songs.
+  Future<List<Track>> artistSongs(String id, {int n = 50}) async {
+    final j = await _get('artist.getArtistPageDetails', {'artistId': id, 'n_song': '$n', 'n_album': '1'}, ttl: const Duration(hours: 1));
+    final songs = j['topSongs'] is List ? j['topSongs'] : (j['topSongs']?['songs']);
+    return _tracks(songs);
+  }
+
+  /// The id of the album the autocomplete matched, when its name is what was typed.
+  String? _matchingAlbum(dynamic ac, String q) {
+    for (final e in _acEntries(ac, const ['topquery', 'albums'])) {
+      if (e['type'] != 'album') continue;
+      final id = '${e['id'] ?? ''}';
+      final title = cleanText('${e['title'] ?? ''}');
+      if (id.isNotEmpty && Fuzzy.score(q, title) >= 0.85) return id;
+    }
+    return null;
   }
 
   Future<List<MediaCard>> searchPlaylists(String query, {int n = 12}) async {
@@ -418,9 +479,9 @@ class SaavnApi {
   }
 
   // ---- home ----
-  Future<HomeData> home(List<String> languages) async {
+  Future<HomeData> home(List<String> languages, {bool force = false}) async {
     final cookie = 'L=${languages.isEmpty ? 'hindi' : languages.join(',')}';
-    final j = await _get('webapi.getLaunchData', {}, cookie: cookie, ttl: const Duration(minutes: 20));
+    final j = await _get('webapi.getLaunchData', {}, cookie: cookie, ttl: const Duration(minutes: 20), force: force);
     if (j is! Map) return const HomeData();
     return HomeData(
       trending: _cards(j['new_trending']),

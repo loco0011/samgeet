@@ -21,6 +21,7 @@ import '../widgets/glass.dart';
 import '../widgets/profile_avatar.dart';
 import '../mood_theme.dart';
 import '../widgets/shelves.dart';
+import '../widgets/tilt.dart';
 import '../widgets/track_widgets.dart';
 import 'new_releases_screen.dart';
 import 'settings_screen.dart';
@@ -37,36 +38,52 @@ class _HomeScreenState extends State<HomeScreen> {
   late Future<HomeData> _home;
   late Future<List<Track>> _mix;
   late Future<List<MediaCard>> _releases;
+  late Future<List<Track>> _fromSingers;
   String _langKey = '';
   int? _profileKey;
   DateTime _loadedAt = DateTime(0);
   AppLifecycleListener? _lifecycle;
+  Timer? _autoRefresh;
 
   @override
   void initState() {
     super.initState();
     _load();
-    // Back in the app after a while: fetch what came out meanwhile.
+    // Back in the app after a while, or on a new day: fetch what came out meanwhile (and the new
+    // day's mix), straight from the catalogue rather than from memory.
     _lifecycle = AppLifecycleListener(onResume: () {
-      if (mounted && DateTime.now().difference(_loadedAt) > const Duration(minutes: 10)) setState(_load);
+      if (mounted && _stale) setState(() => _load(force: true));
     });
+    // While the app stays open, new songs show up on their own.
+    _autoRefresh = Timer.periodic(const Duration(minutes: 1), (_) {
+      if (mounted && _stale) setState(() => _load(force: true));
+    });
+  }
+
+  /// Loaded over 30 minutes ago, or yesterday.
+  bool get _stale {
+    final now = DateTime.now();
+    return now.difference(_loadedAt) > const Duration(minutes: 30) || RecommendationService.dayKey(now) != RecommendationService.dayKey(_loadedAt);
   }
 
   @override
   void dispose() {
     _lifecycle?.dispose();
+    _autoRefresh?.cancel();
     super.dispose();
   }
 
-  void _load() {
+  void _load({bool force = false}) {
     final lib = context.read<LibraryStore>();
     final api = context.read<SaavnApi>();
+    final reco = context.read<RecommendationService>();
     _loadedAt = DateTime.now();
     _langKey = lib.languages.join(',');
     _profileKey = lib.profile?.createdAt;
-    _home = api.home(lib.languages);
-    _releases = api.newReleases(lib.languages, n: 24).catchError((_) => <MediaCard>[]);
-    _mix = context.read<RecommendationService>().dailyMix().catchError((_) => <Track>[]);
+    _home = api.home(lib.languages, force: force);
+    _releases = api.newReleases(lib.languages, n: 24, force: force).catchError((_) => <MediaCard>[]);
+    _mix = reco.dailyMix().catchError((_) => <Track>[]);
+    _fromSingers = reco.newFromYourArtists().catchError((_) => <Track>[]);
   }
 
   /// A different mix for today, on request.
@@ -75,7 +92,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _refresh() async {
-    setState(_load);
+    setState(() => _load(force: true));
     await _home.catchError((_) => const HomeData());
   }
 
@@ -119,6 +136,25 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
 
+            // New from your singers
+            SliverToBoxAdapter(
+              child: FutureBuilder<List<Track>>(
+                future: _fromSingers,
+                builder: (context, snap) {
+                  final songs = snap.data ?? const <Track>[];
+                  if (songs.length < 3) return const SizedBox.shrink();
+                  return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    const SectionHeader('New from your singers', subtitle: 'Fresh songs from the artists you love'),
+                    TrackShelf(
+                      tracks: songs,
+                      onTap: (t, i) => context.read<PlayerController>().playTracks(songs, start: i, context: 'new songs'),
+                      onLongPress: (t) => showTrackMenu(context, t),
+                    ),
+                  ]);
+                },
+              ),
+            ),
+
             SliverToBoxAdapter(child: SectionHeader('For your ${_partOfDay(hour)}', subtitle: 'Picked for this time of day')),
             SliverToBoxAdapter(child: CategoryStrip(items: _forYou(lib, hour), onTap: (c) => openCategory(context, c))),
 
@@ -144,7 +180,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               compact: true,
                               onTap: () => context.read<PlayerController>().playTracks(saved, context: 'downloads', shuffleOn: true),
                             ),
-                          OutlinedButton.icon(onPressed: () => setState(_load), icon: const Icon(Icons.refresh_rounded), label: const Text('Retry')),
+                          OutlinedButton.icon(onPressed: () => setState(() => _load(force: true)), icon: const Icon(Icons.refresh_rounded), label: const Text('Retry')),
                         ]),
                       ),
                     );
@@ -310,19 +346,29 @@ class _QuickPicks extends StatelessWidget {
           return Pressable(
             onTap: () => context.read<PlayerController>().playTracks(tracks, start: i),
             onLongPress: () => showTrackMenu(context, t),
-            child: Container(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(18),
-                color: Colors.white.withValues(alpha: 0.06),
-                border: Border.all(color: Colors.white.withValues(alpha: 0.10)),
+            child: TiltCard(
+              maxTilt: 0.10,
+              radius: BorderRadius.circular(18),
+              // Glass tile: a light edge over a faint frosted fill.
+              child: Container(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(18),
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [Colors.white.withValues(alpha: 0.11), Colors.white.withValues(alpha: 0.03)],
+                  ),
+                  border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
+                  boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.25), blurRadius: 12, offset: const Offset(0, 6))],
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: Row(children: [
+                  Artwork(t.image, size: 58, radius: 0, cacheSize: 150),
+                  const SizedBox(width: 10),
+                  Expanded(child: Text(t.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontFamily: kDisplay, fontWeight: FontWeight.w700, fontSize: 11.5, height: 1.25))),
+                  const SizedBox(width: 8),
+                ]),
               ),
-              clipBehavior: Clip.antiAlias,
-              child: Row(children: [
-                Artwork(t.image, size: 58, radius: 0, cacheSize: 150),
-                const SizedBox(width: 10),
-                Expanded(child: Text(t.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontFamily: kDisplay, fontWeight: FontWeight.w700, fontSize: 11.5, height: 1.25))),
-                const SizedBox(width: 8),
-              ]),
             ),
           ).animate().fadeIn(delay: (50 * i).ms, duration: 350.ms).slideY(begin: 0.2, end: 0, curve: Curves.easeOutCubic);
         },
@@ -351,7 +397,10 @@ class _MadeForYou extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 20),
         child: Pressable(
           onTap: () => context.read<PlayerController>().playTracks(mix, context: null),
-          child: Container(
+          child: TiltCard(
+            maxTilt: 0.08,
+            radius: BorderRadius.circular(26),
+            child: Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(26),
@@ -391,6 +440,7 @@ class _MadeForYou extends StatelessWidget {
                 child: const Icon(Icons.play_arrow_rounded, color: Colors.black, size: 32),
               ),
             ]),
+          ),
           ),
         ),
       ).animate().fadeIn(duration: 500.ms).slideY(begin: 0.1, end: 0, curve: Curves.easeOutCubic),

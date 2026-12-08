@@ -4,11 +4,14 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../data/saavn_api.dart';
+import '../../data/track.dart';
 import '../../player/audio_fx.dart';
 import '../../player/player_controller.dart';
 import '../mood_theme.dart';
 import '../theme.dart';
 import 'common.dart';
+import 'glass.dart';
 
 Widget _grabber() => Padding(
       padding: const EdgeInsets.only(top: 10, bottom: 6),
@@ -503,6 +506,51 @@ class _EqCurvePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_EqCurvePainter old) => true;
+}
+
+// ---------------- Lyrics ----------------
+/// The song's words, on frosted glass over the player. Large, easy-to-read lines; drag up for
+/// the whole song.
+Future<void> showLyricsSheet(BuildContext context, Track t) {
+  final api = context.read<SaavnApi>();
+  final words = api.lyrics(t.id);
+  return showModalBottomSheet<void>(
+    context: context,
+    useRootNavigator: true,
+    isScrollControlled: true,
+    backgroundColor: Colors.transparent,
+    builder: (sheet) => DraggableScrollableSheet(
+      expand: false,
+      initialChildSize: 0.7,
+      minChildSize: 0.4,
+      maxChildSize: 0.95,
+      builder: (_, scroll) => GlassSheet(
+        child: FutureBuilder<String?>(
+          future: words,
+          builder: (_, snap) {
+            final text = snap.data;
+            return ListView(controller: scroll, padding: const EdgeInsets.fromLTRB(24, 0, 24, 30), children: [
+              Center(child: _grabber()),
+              const SizedBox(height: 10),
+              Text(t.title, style: const TextStyle(fontFamily: kDisplay, fontWeight: FontWeight.w800, fontSize: 22)),
+              const SizedBox(height: 2),
+              Text(t.artistLine, style: const TextStyle(color: AppColors.muted)),
+              const SizedBox(height: 22),
+              if (snap.connectionState != ConnectionState.done)
+                const Padding(padding: EdgeInsets.all(30), child: Center(child: CircularProgressIndicator(strokeWidth: 2.5)))
+              else if (text == null || text.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 40),
+                  child: Text('No lyrics for this song yet.', textAlign: TextAlign.center, style: TextStyle(color: AppColors.muted, fontSize: 16)),
+                )
+              else
+                Text(text, style: const TextStyle(fontSize: 20, height: 1.6, fontWeight: FontWeight.w700)),
+            ]);
+          },
+        ),
+      ),
+    ),
+  );
 }
 
 // ---------------- Sleep timer ----------------

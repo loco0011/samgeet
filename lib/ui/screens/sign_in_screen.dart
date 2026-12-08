@@ -28,7 +28,11 @@ Color _lift(Color c) => Color.lerp(c, Colors.white, 0.55)!;
 class SignInScreen extends StatefulWidget {
   /// Why the user was sent here, e.g. "Sign in to share playlists".
   final String? reason;
-  const SignInScreen({super.key, this.reason});
+
+  /// The app's front door: shown instead of the app until the listener signs in. No close button,
+  /// and it doesn't close itself; the app takes its place once there is an account.
+  final bool required;
+  const SignInScreen({super.key, this.reason, this.required = false});
 
   @override
   State<SignInScreen> createState() => _SignInScreenState();
@@ -210,6 +214,10 @@ class _SignInScreenState extends State<SignInScreen> {
       lib.analytics?.log(account.state == AccountState.fresh ? 'sign_up' : 'sign_in');
     }
     if (!mounted) return;
+    if (widget.required) {
+      if (account != null) toast(context, 'Welcome to Samgeet, ${profile.name}!');
+      return;
+    }
     if (account == null) {
       Navigator.of(context).pop(true);
       toast(context, 'Profile saved');
@@ -255,7 +263,10 @@ class _SignInScreenState extends State<SignInScreen> {
           Padding(
             padding: const EdgeInsets.fromLTRB(8, 4, 8, 0),
             child: Row(children: [
-              IconButton(icon: const Icon(Icons.close_rounded), onPressed: () => Navigator.of(context).pop(false)),
+              if (widget.required)
+                const SizedBox(height: 48)
+              else
+                IconButton(icon: const Icon(Icons.close_rounded), onPressed: () => Navigator.of(context).pop(false)),
             ]),
           ),
           Expanded(
@@ -300,7 +311,7 @@ class _SignInScreenState extends State<SignInScreen> {
                   SizedBox(height: 12),
                   _Perk(Icons.style_rounded, 'Pick your player look: Disc, Cover, Immersive or Minimal'),
                   SizedBox(height: 12),
-                  _Perk(Icons.library_music_rounded, 'Playlists with unlimited songs (guests: ${LibraryStore.guestPlaylistLimit})'),
+                  _Perk(Icons.library_music_rounded, 'Playlists with as many songs as you like'),
                   SizedBox(height: 12),
                   _Perk(Icons.auto_awesome_rounded, 'Suggestions tuned to you from day one'),
                   SizedBox(height: 12),

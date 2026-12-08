@@ -1,8 +1,8 @@
 /// Who made this, and how it may be used. Shown on the About screen.
 const kAppName = 'Samgeet';
 // Keep these two in step with `version:` in pubspec.yaml (name+build).
-const kVersionName = '1.4.1';
-const kBuildNumber = 10;
+const kVersionName = '1.4.2';
+const kBuildNumber = 11;
 const kAppVersion = '$kVersionName (build $kBuildNumber)';
 const kAuthor = 'Sambit Maity';
 const kAuthorLinkedIn = 'https://www.linkedin.com/in/sambitmaity/';

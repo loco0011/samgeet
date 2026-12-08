@@ -4,7 +4,7 @@ import 'dart:io' show Platform;
 
 import 'package:audio_session/audio_session.dart';
 import 'package:device_info_plus/device_info_plus.dart';
-import 'package:flutter/foundation.dart' show LicenseEntryWithLineBreaks, LicenseRegistry;
+import 'package:flutter/foundation.dart' show LicenseEntryWithLineBreaks, LicenseRegistry, PlatformDispatcher, FlutterError, FlutterErrorDetails, kReleaseMode;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:just_audio_background/just_audio_background.dart';
@@ -32,6 +32,11 @@ import 'ui/widgets/launch_splash.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Decoded artwork kept in memory: smaller than Flutter's 100 MB default, so Android is less
+  // quick to close the app in the background when memory runs low.
+  PaintingBinding.instance.imageCache
+    ..maximumSizeBytes = 48 << 20
+    ..maximumSize = 400;
 
   // Bundled fonts are under the SIL Open Font License; list them on the licences page.
   LicenseRegistry.addLicense(() async* {
@@ -70,6 +75,9 @@ Future<void> main() async {
   final reco = RecommendationService(api, library);
   final player = PlayerController(api: api, library: library, reco: reco, downloads: downloads);
   final mood = MoodController(player, library);
+  // The last song (and its queue) waits in the mini player, paused, just as it was left.
+  await player.restoreSession();
+  _reportErrors(analytics);
   sync.onRemoteApplied = () async {
     library.reload();
     await player.fx.reload();
@@ -107,6 +115,30 @@ Future<void> main() async {
     admin: admin,
     androidSdk: sdk,
   ));
+}
+
+/// Errors the app didn't expect go to the listening data (a few per run), so problems on real
+/// phones can be found and fixed; they never stop the app.
+void _reportErrors(Analytics analytics) {
+  var sent = 0;
+  void report(Object error, StackTrace? stack) {
+    if (sent++ >= 5) return;
+    final where = (stack?.toString() ?? '').split('\n').where((l) => l.contains('package:samgeet')).take(3).join(' | ');
+    analytics.log('app_error', value: '$error'.split('\n').first, meta: {if (where.isNotEmpty) 'at': where.length > 400 ? where.substring(0, 400) : where});
+  }
+
+  final previous = FlutterError.onError;
+  FlutterError.onError = (FlutterErrorDetails d) {
+    if (kReleaseMode) {
+      report(d.exception, d.stack);
+    } else {
+      previous?.call(d);
+    }
+  };
+  PlatformDispatcher.instance.onError = (error, stack) {
+    report(error, stack);
+    return true; // handled: keep the app running
+  };
 }
 
 class SamgeetApp extends StatelessWidget {

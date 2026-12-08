@@ -89,7 +89,7 @@ class _SearchScreenState extends State<SearchScreen> {
         if (mounted && seq == _suggestSeq) setState(() => _suggestions = s);
       }, onError: (_) {});
       // Same size as the full search, so pressing search reuses these results from the cache.
-      api.findSongs(v, n: 30, quick: true).then((r) {
+      api.findSongs(v, n: 50, quick: true).then((r) {
         if (mounted && seq == _suggestSeq) {
           setState(() {
             _live = r.songs.where((t) => t.isPlayable).take(15).toList();
@@ -127,7 +127,7 @@ class _SearchScreenState extends State<SearchScreen> {
               api.searchArtists(q, n: 12).catchError((_) => <ArtistRef>[]),
             ]);
         final othersF = others(query); // never fails, so it's safe to start first
-        final songs = await api.findSongs(query, n: 30);
+        final songs = await api.findSongs(query, n: 50);
         var rest = await othersF;
         // A misspelt query finds songs through its corrected form; use that
         // for the other tabs too if the typed spelling found nothing there.
@@ -337,7 +337,7 @@ class _SongResults extends StatefulWidget {
 class _SongResultsState extends State<_SongResults> {
   static const _maxPages = 6;
   late final List<Track> _songs = [...widget.first];
-  late final Set<String> _ids = {for (final t in widget.first) t.id};
+  late final Set<String> _ids = {for (final t in widget.first) SaavnApi.songKey(t)};
   int _page = 1;
   bool _loading = false;
   bool _done = false;
@@ -354,7 +354,7 @@ class _SongResultsState extends State<_SongResults> {
         final next = await api.searchSongs(widget.query, n: 30, page: _page);
         if (next.isEmpty) break;
         for (final t in next) {
-          if (t.isPlayable && _ids.add(t.id)) {
+          if (t.isPlayable && _ids.add(SaavnApi.songKey(t))) {
             _songs.add(t);
             added++;
           }

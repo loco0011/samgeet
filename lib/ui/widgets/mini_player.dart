@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:just_audio/just_audio.dart';
 import 'package:provider/provider.dart';
 
@@ -147,8 +148,11 @@ class _RingCoverState extends State<_RingCover> with SingleTickerProviderStateMi
         StreamBuilder<Duration>(
           stream: widget.player.player.positionStream,
           builder: (_, snap) {
-            final dur = widget.player.player.duration ?? Duration.zero;
-            final frac = dur.inMilliseconds == 0 ? 0.0 : ((snap.data ?? Duration.zero).inMilliseconds / dur.inMilliseconds).clamp(0.0, 1.0);
+            // A song restored from last time shows where it was left, before it loads.
+            final saved = widget.player.restoredPosition;
+            final dur = saved != null ? (track?.duration ?? Duration.zero) : (widget.player.player.duration ?? Duration.zero);
+            final pos = saved ?? snap.data ?? Duration.zero;
+            final frac = dur.inMilliseconds == 0 ? 0.0 : (pos.inMilliseconds / dur.inMilliseconds).clamp(0.0, 1.0);
             return CustomPaint(size: const Size(size, size), painter: _ArcPainter(frac, moodPalette(context).colors));
           },
         ),
@@ -195,7 +199,10 @@ class _PlayPause extends StatelessWidget {
         final loading = state?.processingState == ProcessingState.loading || state?.processingState == ProcessingState.buffering;
         final playing = state?.playing ?? false;
         return Pressable(
-          onTap: player.togglePlay,
+          onTap: () {
+            HapticFeedback.lightImpact();
+            player.togglePlay();
+          },
           scale: 0.9,
           child: Container(
             width: 44,

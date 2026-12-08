@@ -9,6 +9,8 @@ import '../nav.dart';
 import '../theme.dart';
 import 'common.dart';
 import 'download_widgets.dart';
+import 'glass.dart';
+import 'player_sheets.dart';
 
 /// A song row: artwork, title, artists, like + menu.
 class TrackTile extends StatelessWidget {
@@ -121,8 +123,9 @@ class _MenuItem extends StatelessWidget {
   }
 }
 
-/// The long-press / "⋮" menu for a song.
-Future<void> showTrackMenu(BuildContext context, Track t, {UserPlaylist? inPlaylist}) {
+/// The long-press / "⋮" menu for a song. From the player ([inPlayer]) it also holds the sound
+/// settings (equalizer, loudness boost).
+Future<void> showTrackMenu(BuildContext context, Track t, {UserPlaylist? inPlaylist, bool inPlayer = false}) {
   final player = context.read<PlayerController>();
   final lib = context.read<LibraryStore>();
   final downloads = context.read<DownloadService>();
@@ -131,7 +134,8 @@ Future<void> showTrackMenu(BuildContext context, Track t, {UserPlaylist? inPlayl
     context: context,
     isScrollControlled: true,
     useRootNavigator: true,
-    builder: (sheetContext) => SafeArea(
+    backgroundColor: Colors.transparent,
+    builder: (sheetContext) => GlassSheet(
       child: SingleChildScrollView(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           const SizedBox(height: 10),
@@ -151,6 +155,20 @@ Future<void> showTrackMenu(BuildContext context, Track t, {UserPlaylist? inPlayl
             ]),
           ),
           const Divider(height: 1),
+          if (inPlayer)
+            ListenableBuilder(
+              listenable: player.fx,
+              builder: (_, _) => ListTile(
+                dense: true,
+                leading: Icon(Icons.equalizer_rounded, color: player.fx.enabled ? AppColors.pink : Colors.white70),
+                title: const Text('Sound & equalizer', style: TextStyle(fontWeight: FontWeight.w600)),
+                subtitle: Text(player.fx.enabled ? 'On' : 'Off', style: const TextStyle(color: AppColors.muted, fontSize: 12)),
+                onTap: () {
+                  Navigator.of(sheetContext).pop();
+                  showEqualizerSheet(context);
+                },
+              ),
+            ),
           ListenableBuilder(
             listenable: lib,
             builder: (_, _) => _MenuItem(

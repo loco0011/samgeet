@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:provider/provider.dart';
 
 import '../data/catalog.dart';
@@ -104,7 +105,9 @@ Future<bool> requireSignIn(BuildContext context, {required String reason}) async
 /// Liking a song needs an account.
 Future<void> toggleLike(BuildContext context, Track t) async {
   if (!await requireSignIn(context, reason: 'Sign in to like songs. Your likes follow you to every phone.')) return;
-  if (context.mounted) context.read<LibraryStore>().toggleFavorite(t);
+  if (!context.mounted) return;
+  HapticFeedback.selectionClick();
+  context.read<LibraryStore>().toggleFavorite(t);
 }
 
 /// Downloading needs an account. Returns how many songs were queued (0 if not signed in).

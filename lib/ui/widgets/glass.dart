@@ -59,6 +59,36 @@ class GlassBox extends StatelessWidget {
   }
 }
 
+/// Frosted glass behind a bottom sheet's content: the page shows through, blurred. Use with
+/// `backgroundColor: Colors.transparent` on the sheet.
+class GlassSheet extends StatelessWidget {
+  final Widget child;
+  const GlassSheet({super.key, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    const radius = BorderRadius.vertical(top: Radius.circular(28));
+    return ClipRRect(
+      borderRadius: radius,
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 26, sigmaY: 26),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: radius,
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [AppColors.surface2.withValues(alpha: 0.72), AppColors.bg.withValues(alpha: 0.86)],
+            ),
+            border: Border(top: BorderSide(color: Colors.white.withValues(alpha: 0.16))),
+          ),
+          child: SafeArea(top: false, child: child),
+        ),
+      ),
+    );
+  }
+}
+
 /// A pill-shaped filter. Selected chips glow with the aurora gradient.
 class GlassChip extends StatelessWidget {
   final String label;

@@ -66,7 +66,8 @@ void main() {
       final api = SaavnApi(client: MockClient((r) async {
         final p = r.url.queryParameters;
         final call = p['__call']!;
-        calls.add('$call:${p['q'] ?? p['query'] ?? ''}');
+        // A full search also reads the second page; that one is counted apart.
+        calls.add('$call:${p['q'] ?? p['query'] ?? ''}${p['p'] == '2' ? ':page2' : ''}');
         if (call == 'autocomplete.get') return http.Response(jsonEncode({'songs': {'data': []}}), 200);
         return http.Response(jsonEncode({'results': [for (var i = 0; i < 3; i++) songJson('s$i', 'Chaleya $i')]}), 200);
       }));
@@ -75,6 +76,7 @@ void main() {
       expect(calls, unorderedEquals(['search.getResults:chaleya', 'autocomplete.get:chaleya']));
       await api.findSongs('chaleya'); // pressing search: the typed query isn't fetched again
       expect(calls.where((c) => c == 'search.getResults:chaleya'), hasLength(1));
+      expect(calls.where((c) => c == 'search.getResults:chaleya:page2'), hasLength(1));
       expect(calls.where((c) => c == 'autocomplete.get:chaleya'), hasLength(1));
     });
   });

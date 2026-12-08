@@ -22,7 +22,9 @@ import 'theme.dart';
 import 'widgets/common.dart';
 import 'widgets/glass.dart';
 import 'widgets/mini_player.dart';
-import 'widgets/sign_in_nudge.dart';
+import '../data/library_store.dart';
+import '../data/sync_service.dart';
+import 'screens/sign_in_screen.dart';
 import 'widgets/update_dialog.dart';
 
 /// Bottom navigation (phones) or a side rail (tablets / landscape), with one
@@ -77,6 +79,8 @@ class _AppShellState extends State<AppShell> {
   @override
   void initState() {
     super.initState();
+    // Playing music needs an account: a guest who presses play is asked to sign in first.
+    context.read<PlayerController>().canPlay = () => requireSignIn(context, reason: 'Sign in to start listening. It\'s free, and your music follows you to every phone.');
     _toasts = context.read<PlayerController>().messages.listen((m) {
       if (mounted) toast(context, m);
     });
@@ -105,8 +109,7 @@ class _AppShellState extends State<AppShell> {
       _queueDialog(() async {
         await config.refresh();
         if (!mounted) return;
-        final updating = await checkForUpdate(context);
-        if (!updating && mounted) await maybeShowSignInNudge(context);
+        await checkForUpdate(context);
         if (mounted) await _askNotificationsOnce(config);
       });
     });
@@ -258,6 +261,15 @@ class _AppShellState extends State<AppShell> {
   @override
   Widget build(BuildContext context) {
     final wide = Responsive.isWide(context);
+
+    // Everyone needs an account: until there is one, the app is the sign-in page.
+    context.watch<SyncService>();
+    if (!context.watch<LibraryStore>().hasAccount) {
+      return const SignInScreen(
+        required: true,
+        reason: 'Sign in to start listening. It\'s free, and your likes, playlists and history follow you to every phone.',
+      );
+    }
 
     return PopScope(
       canPop: false,

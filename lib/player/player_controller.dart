@@ -1,9 +1,12 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:just_audio/just_audio.dart';
 import 'package:just_audio_background/just_audio_background.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/download_service.dart';
 import '../data/library_store.dart';
@@ -39,8 +42,43 @@ class PlayerController extends ChangeNotifier {
     // just_audio reports a song that fails to load here (not as a stream error).
     _subs.add(player.errorStream.listen(_onPlayerError));
     player.setLoopMode(LoopMode.off);
+    // Signing out stops the music and forgets the queue (playing needs an account).
+    library.addListener(_onLibrary);
+    // Android may close a paused app in the background; save where we were before that happens.
+    _lifecycle = AppLifecycleListener(onPause: _saveSessionNow, onDetach: _saveSessionNow, onHide: _saveSessionNow);
   }
 
+  /// Asked before anything starts playing; returns false to refuse (the listener isn't signed in
+  /// and chose not to). Set by the app shell, which can show the sign-in page.
+  Future<bool> Function()? canPlay;
+
+  Future<bool> _allowed() async {
+    if (library.hasAccount) return true;
+    final ask = canPlay;
+    return ask != null && await ask();
+  }
+
+  void _onLibrary() {
+    if (library.hasAccount || queue.isEmpty) return;
+    unawaited(clear());
+  }
+
+  /// Stops playback and empties the queue (and the saved copy of it).
+  Future<void> clear() async {
+    _finalizeCurrent();
+    _session++;
+    _curId = null;
+    _restored = false;
+    queue.clear();
+    _origin = [];
+    index = -1;
+    notifyListeners();
+    try {
+      await player.stop();
+      await player.clearAudioSources();
+    } catch (_) {}
+    (await SharedPreferences.getInstance()).remove(sessionPref);
+  }
   final List<Track> queue = [];
   final List<StreamSubscription> _subs = [];
   final StreamController<String> _messages = StreamController<String>.broadcast();
@@ -79,6 +117,21 @@ class PlayerController extends ChangeNotifier {
   int _failsInRow = 0;
   String? _skipping; // the song being skipped, so the timer and an error can't both skip
 
+  // The queue saved on the phone, so it is still there after Android closes the app.
+  static const sessionPref = 'playerSession';
+  static const _sessionMax = 80; // songs kept around the current one
+  AppLifecycleListener? _lifecycle;
+  Timer? _saveTimer;
+  DateTime _lastPosSave = DateTime(0);
+
+  /// The queue came back from the last session and hasn't been handed to the player yet. It is,
+  /// the moment anything is played, so nothing loads before the listener asks for it.
+  bool _restored = false;
+  Duration _restoredPos = Duration.zero;
+
+  /// Where the restored song was left, for the mini player's ring before playback starts.
+  Duration? get restoredPosition => _restored ? _restoredPos : null;
+
   // Sleep timer
   Timer? _sleepTimer;
   DateTime? sleepEndsAt;
@@ -90,6 +143,76 @@ class PlayerController extends ChangeNotifier {
   bool get hasSleepTimer => sleepEndsAt != null || sleepAtEndOfTrack;
 
   void _toast(String m) => _messages.add(m);
+
+  @override
+  void notifyListeners() {
+    super.notifyListeners();
+    _saveTimer?.cancel();
+    _saveTimer = Timer(const Duration(seconds: 2), _saveSessionNow);
+  }
+
+  // ---------- last session ----------
+  /// Saves the queue, the song and how far into it.
+  void _saveSessionNow() {
+    _saveTimer?.cancel();
+    if (queue.isEmpty || index < 0 || index >= queue.length || !library.hasAccount) return;
+    final from = math.max(0, index - 20);
+    final to = math.min(queue.length, from + _sessionMax);
+    final pos = _restored ? _restoredPos : player.position;
+    final data = jsonEncode({
+      'tracks': [for (final t in queue.sublist(from, to)) t.toJson()],
+      'index': index - from,
+      'pos': pos.inMilliseconds,
+      'context': sessionContext,
+      'shuffle': shuffle,
+      'at': DateTime.now().millisecondsSinceEpoch,
+    });
+    SharedPreferences.getInstance().then((p) => p.setString(sessionPref, data)).catchError((_) => false);
+  }
+
+  /// Puts the last session's queue back, paused on the song that was playing, so it shows in the
+  /// mini player. Nothing is loaded until the listener presses play.
+  Future<void> restoreSession() async {
+    if (queue.isNotEmpty || !library.hasAccount) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(sessionPref);
+      if (raw == null) return;
+      final j = jsonDecode(raw) as Map;
+      final tracks = [
+        for (final m in (j['tracks'] as List? ?? const []).whereType<Map>()) Track.fromStored(Map<String, dynamic>.from(m)),
+      ].where((t) => t.id.isNotEmpty).toList();
+      if (tracks.isEmpty || queue.isNotEmpty) return;
+      final i = ((j['index'] as num?)?.toInt() ?? 0).clamp(0, tracks.length - 1);
+      queue
+        ..clear()
+        ..addAll(tracks);
+      _origin = tracks.map((t) => t.id).toList();
+      index = i;
+      _curId = tracks[i].id; // the player announcing this index later is not a new song
+      sessionContext = j['context'] as String?;
+      shuffle = j['shuffle'] == true;
+      _restoredPos = Duration(milliseconds: (j['pos'] as num?)?.toInt() ?? 0);
+      // A song that had nearly finished starts again from the top.
+      final dur = tracks[i].duration;
+      if (dur > Duration.zero && dur - _restoredPos < const Duration(seconds: 5)) _restoredPos = Duration.zero;
+      _restored = true;
+      super.notifyListeners();
+    } catch (_) {}
+  }
+
+  /// Hands a restored queue to the player (once), at the saved song and position.
+  Future<void> _loadRestored() async {
+    if (!_restored) return;
+    _restored = false;
+    final s = _session;
+    try {
+      await player.setAudioSources([for (final t in queue) _source(t)], initialIndex: index, initialPosition: _restoredPos);
+    } catch (_) {
+      // A stale link: the error handler fetches a fresh one once it plays.
+    }
+    if (s == _session) unawaited(_maybeRefill());
+  }
 
   // ---------- building sources ----------
   bool _saved(Track t) => downloads?.isDownloaded(t.id) ?? false;
@@ -130,6 +253,7 @@ class PlayerController extends ChangeNotifier {
   /// (the chosen song still plays first).
   Future<void> playTracks(List<Track> tracks, {int start = 0, String? context, bool shuffleOn = false}) async {
     if (tracks.isEmpty) return;
+    if (!await _allowed()) return;
     final chosen = tracks[start.clamp(0, tracks.length - 1)];
     var list = await _makePlayable(tracks);
     if (list.isEmpty) {
@@ -151,6 +275,7 @@ class PlayerController extends ChangeNotifier {
 
     _finalizeCurrent(); // credit the song we're leaving before the queue is replaced
     _session++;
+    _restored = false;
     _curId = null;
     sessionContext = context;
     _skipped.clear();
@@ -173,6 +298,7 @@ class PlayerController extends ChangeNotifier {
   Future<void> playSingle(Track t, {String? context}) => playTracks([t], context: context);
 
   Future<void> startRadio(Track seed) async {
+    if (!await _allowed()) return;
     _toast('Starting radio for "${seed.title}"');
     library.analytics?.log('radio_start', track: seed);
     final similar = await reco.similarTo(seed, take: 20);
@@ -183,12 +309,17 @@ class PlayerController extends ChangeNotifier {
   Future<void> togglePlay() async {
     if (player.playing) {
       await player.pause();
+      _saveSessionNow();
     } else {
+      if (queue.isEmpty || !await _allowed()) return;
+      await _loadRestored();
       unawaited(player.play());
     }
   }
 
   Future<void> next() async {
+    if (queue.isEmpty || !await _allowed()) return;
+    await _loadRestored();
     _markSkip();
     if (player.hasNext) {
       await player.seekToNext();
@@ -200,6 +331,8 @@ class PlayerController extends ChangeNotifier {
   }
 
   Future<void> previous() async {
+    if (queue.isEmpty || !await _allowed()) return;
+    await _loadRestored();
     if (player.position > const Duration(seconds: 4) || !player.hasPrevious) {
       await player.seek(Duration.zero);
     } else {
@@ -207,10 +340,19 @@ class PlayerController extends ChangeNotifier {
     }
   }
 
-  Future<void> seek(Duration d) => player.seek(d);
+  Future<void> seek(Duration d) async {
+    if (_restored) {
+      _restoredPos = d;
+      super.notifyListeners();
+      return;
+    }
+    await player.seek(d);
+  }
 
   Future<void> jumpTo(int i) async {
     if (i < 0 || i >= queue.length) return;
+    if (!await _allowed()) return;
+    await _loadRestored();
     _markSkip();
     await player.seek(Duration.zero, index: i);
     if (!player.playing) unawaited(player.play());
@@ -228,6 +370,7 @@ class PlayerController extends ChangeNotifier {
 
   // ---------- queue editing ----------
   Future<void> _replaceUpcoming(List<Track> tracks) async {
+    await _loadRestored();
     for (var i = queue.length - 1; i > index; i--) {
       await player.removeAudioSourceAt(i);
     }
@@ -254,6 +397,8 @@ class PlayerController extends ChangeNotifier {
   }
 
   Future<void> playNext(Track t) async {
+    if (!await _allowed()) return;
+    await _loadRestored();
     final ready = await _makePlayable([t]);
     if (ready.isEmpty) return;
     if (queue.isEmpty) return playSingle(t);
@@ -265,6 +410,8 @@ class PlayerController extends ChangeNotifier {
   }
 
   Future<void> addToQueue(Track t) async {
+    if (!await _allowed()) return;
+    await _loadRestored();
     final ready = await _makePlayable([t]);
     if (ready.isEmpty) return;
     if (queue.isEmpty) return playSingle(t);
@@ -278,6 +425,7 @@ class PlayerController extends ChangeNotifier {
 
   Future<void> removeFromQueue(int i) async {
     if (i <= index || i >= queue.length) return;
+    await _loadRestored();
     queue.removeAt(i);
     await player.removeAudioSourceAt(i);
     notifyListeners();
@@ -285,6 +433,7 @@ class PlayerController extends ChangeNotifier {
 
   Future<void> moveInQueue(int from, int to) async {
     if (from <= index || to <= index || from >= queue.length || to >= queue.length) return;
+    await _loadRestored();
     final t = queue.removeAt(from);
     queue.insert(to, t);
     await player.moveAudioSource(from, to);
@@ -293,7 +442,7 @@ class PlayerController extends ChangeNotifier {
 
   // ---------- smart radio ----------
   Future<void> _maybeRefill({bool force = false}) async {
-    if (queue.isEmpty || _refillFor == _session) return;
+    if (queue.isEmpty || _refillFor == _session || _restored) return;
     if (!library.autoplay && !force) return;
     if (loopMode != LoopMode.off && !force) return;
     final remaining = queue.length - index - 1;
@@ -334,6 +483,9 @@ class PlayerController extends ChangeNotifier {
 
   // ---------- listening analytics ----------
   void _onIndexChanged(int? i) {
+    // A restored queue isn't in the player yet; the player's own "nothing loaded" at start-up
+    // mustn't wipe it.
+    if (_restored) return;
     // After an error or a queue edit the player announces the same song again;
     // that isn't a new song, so its countdown and listening stats carry on.
     if (i != null && i == index && i < queue.length && queue[i].id == _curId) {
@@ -371,7 +523,6 @@ class PlayerController extends ChangeNotifier {
   /// hasn't started; clears it as soon as audio is actually flowing or paused.
   void _watchStall(PlayerState s) {
     final waiting = _waiting(s);
-    debugPrint('[skipdbg] watch ${current?.title} $s waiting=$waiting armed=${_stallTimer != null}');
     if (!waiting) {
       _stallTimer?.cancel();
       _stallTimer = null;
@@ -382,7 +533,6 @@ class PlayerController extends ChangeNotifier {
   }
 
   Future<void> _onStalled(String? id) async {
-    debugPrint('[skipdbg] stalled ${player.playerState} maxPos=$_maxPos');
     _stallTimer = null;
     final t = current;
     if (t == null || t.id != id) return;
@@ -394,7 +544,6 @@ class PlayerController extends ChangeNotifier {
   /// Moves past a song that won't play (topping up the queue if it was the
   /// last one), or pauses once several in a row have failed.
   Future<void> _skipBroken(Track t) async {
-    debugPrint('[skipdbg] skipBroken ${t.title} skipping=$_skipping cur=${current?.title}');
     if (_skipping == t.id || current?.id != t.id) return;
     _skipping = t.id;
     _stallTimer?.cancel();
@@ -409,9 +558,7 @@ class PlayerController extends ChangeNotifier {
       _toast('Couldn\'t play "${t.title}". Skipping.');
       if (!player.hasNext) await _maybeRefill(force: true);
       if (player.hasNext) {
-        debugPrint('[skipdbg] seekToNext start');
         await player.seekToNext();
-        debugPrint('[skipdbg] seekToNext done');
         unawaited(player.play());
       } else {
         await player.pause();
@@ -450,6 +597,10 @@ class PlayerController extends ChangeNotifier {
 
   void _onPosition(Duration p) {
     if (p > _maxPos) _maxPos = p;
+    if (DateTime.now().difference(_lastPosSave) > const Duration(seconds: 15)) {
+      _lastPosSave = DateTime.now();
+      _saveSessionNow();
+    }
     if (p > const Duration(seconds: 1)) _failsInRow = 0; // this one plays
     final t = current;
     if (t == null) return;
@@ -470,7 +621,6 @@ class PlayerController extends ChangeNotifier {
 
   // ---------- errors ----------
   Future<void> _onPlayerError(PlayerException e) async {
-    debugPrint('[skipdbg] error idx=${e.index} cur=$index ${e.message}');
     final i = e.index ?? index;
     if (i < 0 || i >= queue.length) return;
     final t = queue[i];
@@ -549,6 +699,10 @@ class PlayerController extends ChangeNotifier {
     for (final s in _subs) {
       s.cancel();
     }
+    _saveSessionNow();
+    library.removeListener(_onLibrary);
+    _lifecycle?.dispose();
+    _saveTimer?.cancel();
     _sleepTimer?.cancel();
     _stallTimer?.cancel();
     _messages.close();

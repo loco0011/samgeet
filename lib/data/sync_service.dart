@@ -45,7 +45,8 @@ class SyncService extends ChangeNotifier {
     'installKey', 'cloudSavePending', 'cloudDeletePending', 'themeMood', nudgePref, //
     ApiClient.sessionPref, 'apiClockSkew', 'analyticsQueue', 'notifSeen', 'update_skip_version', 'update_last_check', 'update_required',
     'dl.index', 'dl.quality', // downloads are files on this phone
-    'dailyMix', // rebuilt on each phone every day
+    'dailyMix', 'dailyMixRecent', // rebuilt on each phone every day
+    'playerSession', // the paused queue on this phone
     'adminToken', 'adminExpires', // the admin sign-in stays on this phone
   };
 
