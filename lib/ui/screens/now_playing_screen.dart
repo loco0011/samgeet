@@ -365,7 +365,6 @@ class _ActionRow extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 6),
       child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
         _Action(icon: Icons.bedtime_outlined, label: 'Sleep', active: sleepOn, onTap: () => showSleepSheet(context)),
-        _Action(icon: Icons.lyrics_outlined, label: 'Lyrics', onTap: () => showLyricsSheet(context, track)),
         _DownloadAction(track: track),
         _Action(icon: Icons.playlist_add_rounded, label: 'Playlist', onTap: () => showPlaylistPicker(context, [track])),
         _Action(icon: Icons.ios_share_rounded, label: 'Share', onTap: () => shareTrackGated(context, track)),

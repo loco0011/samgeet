@@ -100,7 +100,7 @@ Installed apps see the update popup about 4 s after opening. From 1.4.0 the app 
   listeners and guests), listening data, login required to like/download/share, player looks, admin-sent updates and
   notifications, faster search, 40-song Daily Mix, public download page at `<private path>/samgeet/`.
 - Live search check: `flutter test tool/search_live_check.dart`.
-- 1.4.2 (branch `fixes-1.4.2`): sign-in required for everyone (shell shows `SignInScreen(required: true)`), lyrics sheet, haptics, last queue restored paused on launch
+- 1.4.2 (branch `fixes-1.4.2`): sign-in required for everyone (shell shows `SignInScreen(required: true)`), haptics (1.4.3: lyrics removed), last queue restored paused on launch
   (`playerSession`), search dedupes re-uploads + adds the singer's / album's own songs, Daily Mix avoids the
   last 3 days' songs (`dailyMixRecent`) and mixes in new releases, home refreshes itself every 30 min / new day,
   Sound moved to the player's ⋮ menu, `TiltCard` (`lib/ui/widgets/tilt.dart`) + `GlassSheet`, unexpected
